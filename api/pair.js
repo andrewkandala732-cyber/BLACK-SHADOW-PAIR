@@ -42,6 +42,23 @@ async function supabaseRequest(path, options = {}) {
   return fetch(url, { ...options, headers: { ...supabaseHeaders(), ...options.headers } });
 }
 
+async function supabaseError(operation, response) {
+  let detail = '';
+  try {
+    const body = await response.json();
+    detail = [body.code, body.message, body.details, body.hint]
+      .filter(Boolean)
+      .join(' — ')
+      .slice(0, 400);
+  } catch {
+    detail = '';
+  }
+  const projectHost = new URL(process.env.SUPABASE_URL).host;
+  return new Error(
+    `Supabase ${operation} failed (${response.status}) at ${projectHost}${detail ? `: ${detail}` : ''}`,
+  );
+}
+
 async function createRequest(req, res, body) {
   const phone = normalizePhone(body.phone);
   if (!PHONE_PATTERN.test(phone)) {
@@ -60,7 +77,7 @@ async function createRequest(req, res, body) {
   const since = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
   const ipRatePath = `pairing_requests?select=id&request_ip_hash=eq.${ipHash}&created_at=gte.${encodeURIComponent(since)}&limit=${IP_RATE_LIMIT}`;
   const ipRateResponse = await supabaseRequest(ipRatePath);
-  if (!ipRateResponse.ok) throw new Error(`Supabase IP rate-limit query failed (${ipRateResponse.status}).`);
+  if (!ipRateResponse.ok) throw await supabaseError('IP rate-limit query', ipRateResponse);
   const ipRequests = await ipRateResponse.json();
   if (ipRequests.length >= IP_RATE_LIMIT) {
     respond(res, 429, { error: 'Too many requests from this connection. Try again in 15 minutes.' });
@@ -69,7 +86,7 @@ async function createRequest(req, res, body) {
 
   const recentPath = `pairing_requests?select=id&phone_number=eq.${phone}&created_at=gte.${encodeURIComponent(since)}&limit=${RATE_LIMIT}`;
   const recentResponse = await supabaseRequest(recentPath);
-  if (!recentResponse.ok) throw new Error(`Supabase rate-limit query failed (${recentResponse.status}).`);
+  if (!recentResponse.ok) throw await supabaseError('phone rate-limit query', recentResponse);
   const recentRequests = await recentResponse.json();
   if (recentRequests.length >= RATE_LIMIT) {
     respond(res, 429, { error: 'Too many requests for this number. Try again in 15 minutes.' });
@@ -89,7 +106,7 @@ async function createRequest(req, res, body) {
       expires_at: expiresAt,
     }),
   });
-  if (!insertResponse.ok) throw new Error(`Supabase request insert failed (${insertResponse.status}).`);
+  if (!insertResponse.ok) throw await supabaseError('request insert', insertResponse);
   const [created] = await insertResponse.json();
   if (!created?.id) throw new Error('Supabase did not return a pairing request ID.');
   respond(res, 201, { id: String(created.id), token });
@@ -110,7 +127,7 @@ async function readStatus(res, body) {
     limit: '1',
   });
   const response = await supabaseRequest(`pairing_requests?${query}`);
-  if (!response.ok) throw new Error(`Supabase status query failed (${response.status}).`);
+  if (!response.ok) throw await supabaseError('status query', response);
   const [request] = await response.json();
   if (!request) {
     respond(res, 404, { error: 'Pairing request not found.' });

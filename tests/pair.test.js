@@ -95,3 +95,38 @@ test('returns a pairing code only for a matching request token', async () => {
   assert.equal(res.body.code, '1234-5678');
   assert.match(requestedUrl, /access_token=eq\.[a]{64}/);
 });
+
+test('logs Supabase error details without returning them to portal visitors', async () => {
+  const originalFetch = global.fetch;
+  const originalError = console.error;
+  const log = [];
+  global.fetch = async () => ({
+    ok: false,
+    status: 404,
+    json: async () => ({
+      code: 'PGRST205',
+      message: 'Table not found in schema cache',
+      details: 'Checked schema public',
+      hint: 'Reload schema',
+    }),
+  });
+  console.error = (...args) => log.push(args.join(' '));
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
+  process.env.PAIRING_RATE_LIMIT_SECRET = 'a'.repeat(32);
+  const res = createResponse();
+  try {
+    await handler({
+      method: 'POST',
+      headers: { 'x-real-ip': '127.0.0.1' },
+      body: { action: 'create', phone: '254712345678' },
+    }, res);
+  } finally {
+    global.fetch = originalFetch;
+    console.error = originalError;
+  }
+  assert.equal(res.statusCode, 502);
+  assert.match(res.body.error, /temporarily unavailable/);
+  assert.match(log[0], /PGRST205/);
+  assert.match(log[0], /example\.supabase\.co/);
+});
