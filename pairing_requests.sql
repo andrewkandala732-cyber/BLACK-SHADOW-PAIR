@@ -34,3 +34,10 @@ create index if not exists pairing_requests_ip_created_idx
   on public.pairing_requests (request_ip_hash, created_at desc);
 
 alter table public.pairing_requests enable row level security;
+
+alter table public.pairing_requests drop column if exists session_id;
+
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.pairing_requests to service_role;
+
+notify pgrst, 'reload schema';
