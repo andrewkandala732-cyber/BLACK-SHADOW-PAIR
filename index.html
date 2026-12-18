@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111827">
+    <title>BLACK SHADOW — Link WhatsApp</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, sans-serif;
+        background: #0b1020;
+        color: #f3f4f6;
+      }
+
+      body {
+        box-sizing: border-box;
+        display: grid;
+        min-height: 100vh;
+        margin: 0;
+        padding: 24px;
+        place-items: center;
+      }
+
+      main {
+        width: min(100%, 440px);
+        padding: 28px;
+        border: 1px solid #29334a;
+        border-radius: 18px;
+        background: #151d30;
+        box-shadow: 0 24px 70px #0005;
+      }
+
+      h1 { margin-top: 0; font-size: 1.6rem; }
+      p { color: #b7c1d5; line-height: 1.55; }
+      label { display: block; margin: 22px 0 8px; font-weight: 650; }
+      input, button {
+        box-sizing: border-box;
+        width: 100%;
+        border-radius: 10px;
+        font: inherit;
+      }
+      input {
+        padding: 13px;
+        border: 1px solid #3c4964;
+        background: #0c1323;
+        color: inherit;
+      }
+      button {
+        margin-top: 14px;
+        padding: 13px;
+        border: 0;
+        background: #6d8cff;
+        color: #081127;
+        font-weight: 750;
+        cursor: pointer;
+      }
+      button:disabled { cursor: wait; opacity: .65; }
+      #result {
+        margin-top: 20px;
+        padding: 14px;
+        border-radius: 10px;
+        background: #0c1323;
+        overflow-wrap: anywhere;
+      }
+      #code {
+        margin: 12px 0;
+        color: #a9f4c2;
+        font: 800 2rem ui-monospace, monospace;
+        letter-spacing: .16em;
+      }
+      .hint { font-size: .9rem; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Link WhatsApp</h1>
+      <p>Request a one-time pairing code. Enter your number in international format, digits only, without “+”.</p>
+      <form id="pair-form">
+        <label for="phone">Phone number</label>
+        <input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="254712345678" required>
+        <button id="submit" type="submit">Get pairing code</button>
+      </form>
+      <section id="result" aria-live="polite" hidden>
+        <div id="status"></div>
+        <div id="code" hidden></div>
+        <p id="instructions" class="hint" hidden>In WhatsApp, open Linked devices → Link with phone number and enter this code.</p>
+      </section>
+    </main>
+    <script>
+      const form = document.querySelector('#pair-form');
+      const button = document.querySelector('#submit');
+      const result = document.querySelector('#result');
+      const status = document.querySelector('#status');
+      const code = document.querySelector('#code');
+      const instructions = document.querySelector('#instructions');
+      let activeRequest;
+
+      async function callApi(payload) {
+        const response = await fetch('/api/pair', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Pairing service is unavailable.');
+        return data;
+      }
+
+      async function poll(request, expiresAt) {
+        while (Date.now() < expiresAt && activeRequest === request) {
+          try {
+            const data = await callApi({
+              action: 'status',
+              id: request.id,
+              token: request.token,
+            });
+            status.textContent = data.message;
+            if (data.code) {
+              code.textContent = data.code;
+              code.hidden = false;
+              instructions.hidden = false;
+            }
+            if (['paired', 'failed', 'expired'].includes(data.status)) return;
+          } catch (error) {
+            status.textContent = error.message;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+        }
+        if (activeRequest === request) status.textContent = 'This request expired. Please start again.';
+      }
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        activeRequest = null;
+        button.disabled = true;
+        result.hidden = false;
+        code.hidden = true;
+        instructions.hidden = true;
+        status.textContent = 'Creating pairing request…';
+
+        try {
+          const request = await callApi({
+            action: 'create',
+            phone: document.querySelector('#phone').value,
+          });
+          activeRequest = request;
+          status.textContent = 'Request received. Waiting for the pairing worker…';
+          await poll(request, Date.now() + 10 * 60 * 1000);
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>

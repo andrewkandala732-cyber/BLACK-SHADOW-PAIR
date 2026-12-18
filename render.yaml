@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: black-shadow-pair-portal
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: PAIRING_RATE_LIMIT_SECRET
+        sync: false
